@@ -1,6 +1,6 @@
 cask "scrawl" do
-  version "0.3.13"
-  sha256 "0e1bd4a183baff30c5da8aa543b7ecde808afb4e0504bdeaab8a86c3fd57b466"
+  version "0.3.15"
+  sha256 "88baa57d409e7874e9c13c38e2cfe03f4a5f0980ec1598890af5b3f96b77c4af"
 
   url "https://scrawl.kitlangton.com/releases/Scrawl-#{version}-arm64.dmg"
   name "Scrawl"
