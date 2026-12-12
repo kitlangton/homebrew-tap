@@ -24,49 +24,39 @@ jobs:
       - name: Sync Casks/scrawl.rb from appcast.xml
         run: |
           set -euo pipefail
-          python3 - <<'PY'
-          import hashlib, re, urllib.request, xml.etree.ElementTree as ET
-          from pathlib import Path
-
-          APPCAST = "https://scrawl.kitlangton.com/appcast.xml"
+          curl -fsSL https://scrawl.kitlangton.com/appcast.xml -o /tmp/appcast.xml
+          latest=$(python3 - <<'PY'
+          import xml.etree.ElementTree as ET
           NS = {"sparkle": "http://www.andymatuschak.org/xml-namespaces/sparkle"}
-
-          xml_bytes = urllib.request.urlopen(APPCAST, timeout=30).read()
-          root = ET.fromstring(xml_bytes)
-
-          latest = None
+          root = ET.parse("/tmp/appcast.xml").getroot()
           for item in root.findall("./channel/item"):
-              channel = item.find("sparkle:channel", NS)
-              if channel is not None and (channel.text or "").strip():
-                  continue  # skip beta / prerelease channels
-              ver_el = item.find("sparkle:shortVersionString", NS)
-              if ver_el is not None and ver_el.text:
-                  latest = ver_el.text.strip()
+              ch = item.find("sparkle:channel", NS)
+              if ch is not None and (ch.text or "").strip():
+                  continue
+              ver = item.find("sparkle:shortVersionString", NS)
+              if ver is not None and ver.text:
+                  print(ver.text.strip())
                   break
-
-          if not latest:
-              raise SystemExit("No stable release found in appcast.xml")
-
-          cask_path = Path("Casks/scrawl.rb")
-          cask = cask_path.read_text()
-          m = re.search(r'version\s+"([^"]+)"', cask)
-          current = m.group(1) if m else ""
-          if current == latest:
-              print(f"Casks/scrawl.rb already at {latest}")
-              raise SystemExit(0)
-
-          dmg_url = f"https://scrawl.kitlangton.com/releases/Scrawl-{latest}-arm64.dmg"
-          h = hashlib.sha256()
-          with urllib.request.urlopen(dmg_url, timeout=120) as resp:
-              while chunk := resp.read(1024 * 1024):
-                  h.update(chunk)
-          sha = h.hexdigest()
-
-          updated = re.sub(r'(version\s+")[^"]+(")', rf'\g<1>{latest}\g<2>', cask, count=1)
-          updated = re.sub(r'(sha256\s+")[^"]+(")', rf'\g<1>{sha}\g<2>', updated, count=1)
-          cask_path.write_text(updated)
-          print(f"Updated Casks/scrawl.rb: {current} -> {latest} ({sha})")
           PY
+          )
+          test -n "${latest}"
+          current=$(sed -n 's/.*version "\([^"]*\)".*/\1/p' Casks/scrawl.rb | head -1)
+          if [ "${current}" = "${latest}" ]; then
+            echo "Casks/scrawl.rb already at ${latest}"
+            exit 0
+          fi
+          sha=$(curl -fsSL "https://scrawl.kitlangton.com/releases/Scrawl-${latest}-arm64.dmg" | sha256sum | awk '{print $1}')
+          test -n "${sha}"
+          LATEST="${latest}" SHA="${sha}" python3 - <<'PY'
+          import os, re
+          from pathlib import Path
+          p = Path("Casks/scrawl.rb")
+          s = p.read_text()
+          s = re.sub(r'(version\s+")[^"]+(")', rf'\g<1>{os.environ["LATEST"]}\g<2>', s, count=1)
+          s = re.sub(r'(sha256\s+")[^"]+(")', rf'\g<1>{os.environ["SHA"]}\g<2>', s, count=1)
+          p.write_text(s)
+          PY
+          echo "Updated Casks/scrawl.rb: ${current} -> ${latest} (${sha})"
           ruby -c Casks/scrawl.rb
 
       - name: Open and auto-merge cask update pull request
