@@ -9,6 +9,7 @@ on:
 
 permissions:
   contents: write
+  pull-requests: write
 
 concurrency:
   group: update-scrawl
@@ -68,15 +69,30 @@ jobs:
           PY
           ruby -c Casks/scrawl.rb
 
-      - name: Commit and push if changed
+      - name: Open and auto-merge cask update pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           if git diff --quiet Casks/scrawl.rb; then
-            echo "No changes."
+            echo "Cask already up to date."
             exit 0
           fi
           ver=$(sed -n 's/.*version "\([^"]*\)".*/\1/p' Casks/scrawl.rb | head -1)
+          branch="update-scrawl-${ver}"
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
+          git switch -c "${branch}"
           git add Casks/scrawl.rb
           git commit -m "scrawl ${ver}"
-          git push origin main
+          git push --force-with-lease --set-upstream origin "${branch}"
+          if ! gh pr view "${branch}" --json url >/dev/null 2>&1; then
+            gh pr create \
+              --base main \
+              --head "${branch}" \
+              --title "scrawl ${ver}" \
+              --body "Automated Homebrew cask update for Scrawl ${ver} from appcast.xml."
+          fi
+          gh pr merge "${branch}" --squash --delete-branch \
+            --subject "scrawl ${ver}" \
+            || gh pr merge "${branch}" --auto --squash --delete-branch \
+              --subject "scrawl ${ver}"
